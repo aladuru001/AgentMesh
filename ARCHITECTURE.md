@@ -41,6 +41,10 @@ The memo is `agentmesh:<task-id>`. The audit payload hashes the task ID, partici
 
 Because payment and audit operations share one envelope, Stellar&apos;s transaction atomicity guarantees that either all operations commit or none do.
 
+## Risk decision policy
+
+Model output is untrusted. `lib/risk/policy.ts` is the only policy used by the Express backend, the AXL agents and the direct fallback. An evaluation needs a numeric score from 0 to 10, a `decision` that agrees with the trusted threshold of 6, a non-empty rationale and a list of factors. Invalid JSON, missing or mistyped fields, conflicting decisions and provider errors are failed evaluations: the task timeline records a fixed reason code, never the provider output, and nothing is settled. Results received over AXL are validated again, and the executor refuses requests without an approved score.
+
 ## Security boundaries
 
 - Secret seeds are server-side only and excluded by `.gitignore`.

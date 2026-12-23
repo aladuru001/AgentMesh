@@ -9,6 +9,7 @@ import "dotenv/config";
 import { AgentRunner } from "@/agents/shared/runner";
 import { AXLClient } from "@/lib/axl/client";
 import { discoverAgents } from "@/lib/stellar/registry";
+import { describeRiskOutcome, settleIfApproved, type ApprovedEvaluation } from "@/lib/risk/policy";
 import { scoreRisk, decideGoNoGo } from "./skills";
 
 const AGENT_NAME = "risk-sentinel";
@@ -40,12 +41,15 @@ runner.skill("score_risk", async (params, fromPeerId) => {
     fromAgent: AGENT_NAME,
     skill: "score_risk",
     layer: "gensyn",
-    payloadPreview: `score:${result.risk_score} decision:${result.decision} threshold:${result.threshold}`,
+    payloadPreview: describeRiskOutcome(result),
   });
 
   /* Forward to execution-node if approved */
-  if (taskId && result.decision === "approved") {
-    await forwardToExecution(taskId, params, result);
+  if (taskId) {
+    await settleIfApproved(result, {
+      blocked: () => {},
+      settle: (approved) => forwardToExecution(taskId, params, approved),
+    });
   }
 
   return result;
@@ -58,7 +62,7 @@ runner.skill("decide_go_no_go", async (params) => {
 async function forwardToExecution(
   taskId: string,
   originalParams: Record<string, unknown>,
-  riskResult: Record<string, unknown>
+  riskResult: ApprovedEvaluation
 ) {
   try {
     const agents = await discoverAgents();
