@@ -1,6 +1,8 @@
 import { config } from "dotenv";
 import express from "express";
 import { nanoid } from "nanoid";
+import { SseHub } from "@/lib/events/sse-hub";
+import { sseData } from "@/lib/events/sse";
 import { discoverAgents } from "@/lib/stellar/registry";
 import { StellarTestnetClient } from "@/lib/stellar/client";
 import { analyzeToken } from "@/agents/research-alpha/skills";
@@ -33,7 +35,7 @@ type TaskRecord = {
 };
 
 const store = new Map<string, TaskRecord>();
-const sseClients = new Map<string, Set<(data: string) => void>>();
+const streams = new SseHub();
 
 function emit(event: Omit<CoordinationEvent, "id" | "timestamp">): void {
   const full: CoordinationEvent = {
@@ -62,7 +64,7 @@ function emit(event: Omit<CoordinationEvent, "id" | "timestamp">): void {
       };
     }
   }
-  sseClients.get(full.taskId)?.forEach((send) => send(JSON.stringify(full)));
+  streams.publish(full.taskId, sseData(full));
 }
 
 function updateStatus(task: Task, event: CoordinationEvent): void {
@@ -117,7 +119,12 @@ function updateStatus(task: Task, event: CoordinationEvent): void {
 }
 
 app.get("/health", (_req, res) =>
-  res.json({ ok: true, network: "stellar-testnet", event: "Stellar Meridian 2026" })
+  res.json({
+    ok: true,
+    network: "stellar-testnet",
+    event: "Stellar Meridian 2026",
+    streams: streams.stats(),
+  })
 );
 
 app.get("/tasks", (_req, res) => {
@@ -190,17 +197,8 @@ app.get("/stream/:taskId", (req, res) => {
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("Connection", "keep-alive");
-  for (const event of store.get(taskId)?.events ?? []) {
-    res.write(`data: ${JSON.stringify(event)}\n\n`);
-  }
-  const send = (data: string) => res.write(`data: ${data}\n\n`);
-  if (!sseClients.has(taskId)) sseClients.set(taskId, new Set());
-  sseClients.get(taskId)?.add(send);
-  const ping = setInterval(() => res.write(": ping\n\n"), 15_000);
-  req.on("close", () => {
-    clearInterval(ping);
-    sseClients.get(taskId)?.delete(send);
-  });
+  const replay = (store.get(taskId)?.events ?? []).map(sseData);
+  streams.subscribe(taskId, res, replay);
 });
 
 async function runPipeline(taskId: string, task: Task): Promise<void> {

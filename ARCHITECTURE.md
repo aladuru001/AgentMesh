@@ -50,6 +50,10 @@ Because payment and audit operations share one envelope, Stellar&apos;s transact
 - Horizon provides sequence numbers and fee data immediately before signing.
 - Mainnet is intentionally unsupported by the current client.
 
+## Event stream backpressure
+
+`GET /stream/:taskId` writes to a client only while its socket accepts data. When `write()` reports backpressure, frames wait in a per-client queue until `drain`. A client with more than 100 queued live events is disconnected; no event is skipped within a connection, and the browser reconnects and receives the task history again. History replay honors the same backpressure and does not count against the limit. `GET /health` reports `streams`: active clients and tasks, queued and dropped frames, and overflow and error disconnects.
+
 ## Failure behavior
 
 - Missing agent accounts stop discovery with a visible event.
